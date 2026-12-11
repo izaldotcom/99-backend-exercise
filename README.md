@@ -1,6 +1,9 @@
 # Backend Tech Challenge
 An exercise to assess your skills with backend development and microservices architecture.
 
+> **Go (Echo) Solution:** See [SOLUTION.md](./SOLUTION.md) for architecture details, test instructions, and API usage.
+> Quickstart via Docker Compose: `docker compose up --build` (Public API Swagger UI: `http://localhost:8081/swagger`, User Service Swagger UI: `http://localhost:6001/swagger`; override Public API host port with `PUBLIC_API_PORT=8080`).
+
 You are required to use either Java (Spring Boot), Go, or Python (Tornado framework). A great submission would demonstrate a grasp of the principles of microservice architecture.
 
 ## Introduction

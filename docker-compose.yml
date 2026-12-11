@@ -1,0 +1,66 @@
+services:
+  listing-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.listing
+    # Published for convenient local verification; keep internal-only in production.
+    ports:
+      - "${LISTING_PORT:-6000}:6000"
+    volumes:
+      - listing_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6000/listings/ping', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  user-service:
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+    # Published for convenient local verification; keep internal-only in production.
+    ports:
+      - "${USER_PORT:-6001}:6001"
+    environment:
+      - PORT=6001
+      - DB_PATH=/data/users.db
+      - DEBUG=false
+    volumes:
+      - user_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6001/users/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  public-api:
+    build:
+      context: ./public-api
+      dockerfile: Dockerfile
+    # Defaults to 8081 to avoid conflicts with common local services on 8080.
+    # Override via PUBLIC_API_PORT (e.g. PUBLIC_API_PORT=8080 docker compose up --build).
+    ports:
+      - "${PUBLIC_API_PORT:-8081}:8080"
+    environment:
+      - PORT=8080
+      - LISTING_SERVICE_URL=http://listing-service:6000
+      - USER_SERVICE_URL=http://user-service:6001
+      - HTTP_TIMEOUT=5s
+      - DEBUG=false
+    depends_on:
+      listing-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/public-api/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+volumes:
+  listing_data:
+  user_data:

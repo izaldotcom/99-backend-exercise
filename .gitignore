@@ -3,4 +3,12 @@ env/
 
 # Ignore SQLite db files
 *.db
+*.db-wal
+*.db-shm
+
+# Ignore compiled binaries
+*.exe
+user-service/user-service
+public-api/public-api
+
 /.idea/

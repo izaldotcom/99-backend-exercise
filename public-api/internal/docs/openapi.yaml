@@ -1,0 +1,311 @@
+openapi: 3.0.3
+info:
+  title: Public API - 99 Backend Tech Challenge
+  version: 1.0.0
+  description: |
+    Public-facing API layer (Go / Echo) that orchestrates the internal Listing Service
+    and User Service strictly over HTTP REST APIs.
+servers:
+  - url: /
+    description: Current server
+tags:
+  - name: Health
+    description: Service health check
+  - name: Listings
+    description: Public property listing endpoints
+  - name: Users
+    description: Public user endpoints
+
+paths:
+  /public-api/ping:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: pong!
+
+  /public-api/listings:
+    get:
+      tags:
+        - Listings
+      summary: Get listings with hydrated user details
+      description: |
+        Returns listings sorted by creation date descending, enriched with each listing's
+        creator user object fetched from the User Service.
+      parameters:
+        - name: page_num
+          in: query
+          description: Page number (1-indexed)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 10
+        - name: user_id
+          in: query
+          description: Optional user ID filter
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Listings retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetPublicListingsResponse"
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Downstream service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: Downstream service timed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    post:
+      tags:
+        - Listings
+      summary: Create a new listing
+      description: |
+        Validates the input, verifies that the referenced user exists in the User Service,
+        and creates the listing via the Listing Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateListingRequest"
+      responses:
+        "200":
+          description: Listing created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePublicListingResponse"
+        "400":
+          description: Invalid request body, validation error, or user not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Downstream service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /public-api/users:
+    post:
+      tags:
+        - Users
+      summary: Create a new user
+      description: Accepts a JSON body and creates the user via the User Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "200":
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatePublicUserResponse"
+        "400":
+          description: Invalid request body or missing name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Downstream service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    User:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Suresh Subramaniam
+        created_at:
+          type: integer
+          format: int64
+          description: Creation timestamp in microseconds
+          example: 1475820997000000
+        updated_at:
+          type: integer
+          format: int64
+          description: Update timestamp in microseconds
+          example: 1475820997000000
+
+    Listing:
+      type: object
+      required: [id, user_id, listing_type, price, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 143
+        user_id:
+          type: integer
+          format: int64
+          example: 1
+        listing_type:
+          type: string
+          enum: [rent, sale]
+          example: rent
+        price:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 6000
+        created_at:
+          type: integer
+          format: int64
+          description: Creation timestamp in microseconds
+          example: 1475820997000000
+        updated_at:
+          type: integer
+          format: int64
+          description: Update timestamp in microseconds
+          example: 1475820997000000
+
+    PublicListing:
+      type: object
+      required: [id, listing_type, price, created_at, updated_at, user]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        listing_type:
+          type: string
+          enum: [rent, sale]
+          example: rent
+        price:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 6000
+        created_at:
+          type: integer
+          format: int64
+          description: Creation timestamp in microseconds
+          example: 1475820997000000
+        updated_at:
+          type: integer
+          format: int64
+          description: Update timestamp in microseconds
+          example: 1475820997000000
+        user:
+          allOf:
+            - $ref: "#/components/schemas/User"
+          nullable: true
+
+    CreateUserRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: Lorel Ipsum
+
+    CreateListingRequest:
+      type: object
+      required: [user_id, listing_type, price]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 1
+        listing_type:
+          type: string
+          enum: [rent, sale]
+          example: rent
+        price:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 6000
+
+    GetPublicListingsResponse:
+      type: object
+      required: [result, listings]
+      properties:
+        result:
+          type: boolean
+          example: true
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicListing"
+
+    CreatePublicUserResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+
+    CreatePublicListingResponse:
+      type: object
+      required: [listing]
+      properties:
+        listing:
+          $ref: "#/components/schemas/Listing"
+
+    ErrorResponse:
+      type: object
+      required: [result, errors]
+      properties:
+        result:
+          type: boolean
+          example: false
+        errors:
+          type: array
+          items:
+            type: string
+          example:
+            - invalid user_id

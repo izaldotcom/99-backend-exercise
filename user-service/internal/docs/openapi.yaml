@@ -1,0 +1,192 @@
+openapi: 3.0.3
+info:
+  title: User Service - 99 Backend Tech Challenge
+  version: 1.0.0
+  description: |
+    Internal microservice (Go / Echo + SQLite) responsible for persisting and
+    serving user records.
+servers:
+  - url: /
+    description: Current server
+tags:
+  - name: Health
+    description: Service health check
+  - name: Users
+    description: Internal user endpoints
+
+paths:
+  /users/ping:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: pong!
+
+  /users:
+    get:
+      tags:
+        - Users
+      summary: Get all users
+      description: Returns all users sorted in descending order of creation date.
+      parameters:
+        - name: page_num
+          in: query
+          description: Page number (1-indexed)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 10
+      responses:
+        "200":
+          description: Users retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetUsersResponse"
+        "400":
+          description: Invalid pagination parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    post:
+      tags:
+        - Users
+      summary: Create a new user
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: Full name of the user
+                  example: Suresh Subramaniam
+      responses:
+        "200":
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          description: Missing or empty name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /users/{id}:
+    get:
+      tags:
+        - Users
+      summary: Get specific user by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: User ID
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            example: 1
+      responses:
+        "200":
+          description: User retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          description: Invalid user ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    User:
+      type: object
+      required: [id, name, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Suresh Subramaniam
+        created_at:
+          type: integer
+          format: int64
+          description: Creation timestamp in microseconds
+          example: 1475820997000000
+        updated_at:
+          type: integer
+          format: int64
+          description: Update timestamp in microseconds
+          example: 1475820997000000
+
+    GetUsersResponse:
+      type: object
+      required: [result, users]
+      properties:
+        result:
+          type: boolean
+          example: true
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+
+    UserResponse:
+      type: object
+      required: [result, user]
+      properties:
+        result:
+          type: boolean
+          example: true
+        user:
+          $ref: "#/components/schemas/User"
+
+    ErrorResponse:
+      type: object
+      required: [result, errors]
+      properties:
+        result:
+          type: boolean
+          example: false
+        errors:
+          type: array
+          items:
+            type: string
+          example:
+            - user not found
