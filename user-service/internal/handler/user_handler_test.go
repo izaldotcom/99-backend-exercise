@@ -161,6 +161,20 @@ func TestUserEndpoints_ErrorCases(t *testing.T) {
 			target:   "/users?page_size=0",
 			wantCode: http.StatusBadRequest,
 		},
+		{
+			name:     "GET users page_size exceeds max",
+			method:   http.MethodGet,
+			target:   "/users?page_size=101",
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:       "POST oversized body",
+			method:     http.MethodPost,
+			target:     "/users",
+			body:       "name=" + strings.Repeat("a", maxBodyBytes+10),
+			contentTyp: echo.MIMEApplicationForm,
+			wantCode:   http.StatusRequestEntityTooLarge,
+		},
 	}
 
 	for _, tc := range tests {

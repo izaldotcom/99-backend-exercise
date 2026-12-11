@@ -24,6 +24,7 @@ This submission implements the **User Service** and **Public API Layer** in **Go
 ```
 
 ### Microservice Design Highlights
+
 - **Independent Go Modules**: `user-service/` and `public-api/` each maintain their own `go.mod`, binary entrypoint, and `Dockerfile` with zero shared internal packages.
 - **Database-per-Service Isolation**: `user-service` exclusively owns `users.db` (pure-Go SQLite via `modernc.org/sqlite`, WAL mode enabled, zero CGO required), `listing_service.py` exclusively owns `listings.db`, and `public-api` has no database access at all.
 - **Clean Layered Architecture**: Separated into `handler` (HTTP/Echo) -> `service` (business logic & validation) -> `repository`/`client` (SQLite / downstream HTTP) with interfaces for full unit testability.
@@ -49,6 +50,7 @@ This submission implements the **User Service** and **Public API Layer** in **Go
 │   ├── cmd/server/main.go
 │   └── internal/
 │       ├── config/
+│       ├── docs/               # Embedded OpenAPI 3.0 spec & Swagger UI
 │       ├── model/
 │       ├── repository/         # Pure-Go SQLite (modernc.org/sqlite) + tests
 │       ├── service/            # Validation & business logic + tests
@@ -59,6 +61,7 @@ This submission implements the **User Service** and **Public API Layer** in **Go
     ├── cmd/server/main.go
     └── internal/
         ├── config/
+        ├── docs/               # Embedded OpenAPI 3.0 spec & Swagger UI
         ├── model/
         ├── client/             # Downstream REST clients (Listing & User) + tests
         ├── service/            # Orchestration, dedup & concurrent fetch + tests
@@ -72,11 +75,13 @@ This submission implements the **User Service** and **Public API Layer** in **Go
 ### Option 1: Run Locally (3 Terminals)
 
 1. **Listing Service** (`:6000`) — follow the Python setup in `README.md`:
+
    ```bash
    python listing_service.py --port=6000 --debug=true
    ```
 
 2. **User Service** (`:6001`):
+
    ```bash
    cd user-service
    go run ./cmd/server --port=6001 --db=users.db --debug=true
@@ -101,6 +106,7 @@ docker compose up --build
 ```
 
 Services will be exposed on:
+
 - Listing Service: `http://localhost:6000` (override with `LISTING_PORT`)
 - User Service: `http://localhost:6001` (override with `USER_PORT`) — Swagger UI at `http://localhost:6001/swagger`
 - Public API: `http://localhost:8081` (defaults to `8081` to avoid common port `8080` conflicts; override with `PUBLIC_API_PORT=8080 docker compose up --build`) — Swagger UI at `http://localhost:8081/swagger`
@@ -110,7 +116,9 @@ Services will be exposed on:
 > Note: `listing-service` (`:6000`) and `user-service` (`:6001`) ports are published in `docker-compose.yml` for convenient local verification. In production, only `public-api` should be publicly exposed.
 
 ### Swagger / OpenAPI UI
+
 Both Go services embed an OpenAPI 3.0 specification and serve an interactive Swagger UI:
+
 - **Public API Swagger UI**: `http://localhost:8081/swagger` (raw spec: `/swagger/openapi.yaml`)
 - **User Service Swagger UI**: `http://localhost:6001/swagger` (raw spec: `/swagger/openapi.yaml`)
 
@@ -132,9 +140,10 @@ go test -v ./...
 
 ## Example API Calls
 
-*(Uses `http://localhost:8081` for the Docker Compose default; replace with `8080` if running locally via `go run` or with `PUBLIC_API_PORT=8080`.)*
+_(Uses `http://localhost:8081` for the Docker Compose default; replace with `8080` if running locally via `go run` or with `PUBLIC_API_PORT=8080`.)_
 
 ### 1. Create User (Public API)
+
 ```bash
 curl -s -X POST http://localhost:8081/public-api/users \
   -H "Content-Type: application/json" \
@@ -142,6 +151,7 @@ curl -s -X POST http://localhost:8081/public-api/users \
 ```
 
 ### 2. Create Listing (Public API)
+
 ```bash
 curl -s -X POST http://localhost:8081/public-api/listings \
   -H "Content-Type: application/json" \
@@ -149,12 +159,14 @@ curl -s -X POST http://localhost:8081/public-api/listings \
 ```
 
 ### 3. Get Listings with Hydrated Users (Public API)
+
 ```bash
 curl -s "http://localhost:8081/public-api/listings?page_num=1&page_size=10"
 curl -s "http://localhost:8081/public-api/listings?user_id=1"
 ```
 
 ### 4. Direct User Service Endpoints (Internal)
+
 ```bash
 # Create user (form-urlencoded)
 curl -s -X POST http://localhost:6001/users \

@@ -18,7 +18,17 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		slog.New(slog.NewTextHandler(os.Stdout, nil)).Error("failed to load configuration", slog.String("error", err.Error()))
+		return err
+	}
 
 	logLevel := slog.LevelInfo
 	if cfg.Debug {
@@ -62,7 +72,7 @@ func main() {
 	select {
 	case err := <-errCh:
 		logger.Error("server error", slog.String("error", err.Error()))
-		os.Exit(1)
+		return err
 	case <-ctx.Done():
 		logger.Info("shutting down public api")
 	}
@@ -72,7 +82,8 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", slog.String("error", err.Error()))
-		os.Exit(1)
+		return err
 	}
 	logger.Info("public api stopped cleanly")
+	return nil
 }

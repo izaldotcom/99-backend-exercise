@@ -62,6 +62,7 @@ func (c *HTTPListingClient) GetListings(ctx context.Context, pageNum, pageSize i
 	if err != nil {
 		return nil, &UpstreamError{Service: listingServiceName, Err: err}
 	}
+	attachRequestID(ctx, httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -113,6 +114,7 @@ func (c *HTTPListingClient) CreateListing(ctx context.Context, req model.CreateL
 		return nil, &UpstreamError{Service: listingServiceName, Err: err}
 	}
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	attachRequestID(ctx, httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

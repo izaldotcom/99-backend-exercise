@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +67,14 @@ func TestUserService_GetUsersValidation(t *testing.T) {
 		t.Fatal("expected validation error for page_size=0")
 	}
 
+	if _, err := svc.GetUsers(context.Background(), 1, 101); err == nil {
+		t.Fatal("expected validation error for page_size=101")
+	}
+
+	if _, err := svc.GetUsers(context.Background(), math.MaxInt, 10); err == nil {
+		t.Fatal("expected validation error for overflowing page_num")
+	}
+
 	if _, err := svc.GetUsers(context.Background(), 2, 5); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -83,6 +93,14 @@ func TestUserService_CreateUser(t *testing.T) {
 
 	if _, err := svc.CreateUser(context.Background(), "   "); err == nil {
 		t.Fatal("expected validation error for whitespace name")
+	}
+
+	if _, err := svc.CreateUser(context.Background(), strings.Repeat("a", 256)); err == nil {
+		t.Fatal("expected validation error for name > 255 runes")
+	}
+
+	if _, err := svc.CreateUser(context.Background(), strings.Repeat("é", 255)); err != nil {
+		t.Fatalf("expected 255-rune UTF-8 name to succeed, got %v", err)
 	}
 
 	user, err := svc.CreateUser(context.Background(), "  Lorel Ipsum  ")

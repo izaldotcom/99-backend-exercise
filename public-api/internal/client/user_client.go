@@ -49,6 +49,7 @@ func (c *HTTPUserClient) GetUserByID(ctx context.Context, id int64) (*model.User
 	if err != nil {
 		return nil, &UpstreamError{Service: userServiceName, Err: err}
 	}
+	attachRequestID(ctx, httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -95,6 +96,7 @@ func (c *HTTPUserClient) CreateUser(ctx context.Context, name string) (*model.Us
 		return nil, &UpstreamError{Service: userServiceName, Err: err}
 	}
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	attachRequestID(ctx, httpReq)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

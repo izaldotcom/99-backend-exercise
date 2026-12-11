@@ -3,14 +3,20 @@ package service
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/99-backend-exercise/public-api/internal/client"
 	"github.com/99-backend-exercise/public-api/internal/model"
 )
 
-const maxUserFetchConcurrency = 10
+const (
+	maxUserFetchConcurrency = 10
+	maxPageSize             = 100
+	maxNameLength           = 255
+)
 
 // ValidationError carries one or more client input validation errors.
 type ValidationError struct {
@@ -51,8 +57,11 @@ func (s *publicService) GetListings(ctx context.Context, pageNum, pageSize int, 
 	if pageNum < 1 {
 		errs = append(errs, "invalid page_num")
 	}
-	if pageSize < 1 {
+	if pageSize < 1 || pageSize > maxPageSize {
 		errs = append(errs, "invalid page_size")
+	}
+	if pageNum >= 1 && pageSize >= 1 && pageSize <= maxPageSize && pageNum-1 > math.MaxInt/pageSize {
+		errs = append(errs, "invalid page_num")
 	}
 	if userID != nil && *userID < 1 {
 		errs = append(errs, "invalid user_id")
@@ -111,18 +120,23 @@ func (s *publicService) fetchUsersForListings(ctx context.Context, listings []mo
 		sem      = make(chan struct{}, maxUserFetchConcurrency)
 	)
 
+loop:
 	for _, uid := range uniqueIDs {
+		if fetchCtx.Err() != nil {
+			break
+		}
+
+		select {
+		case sem <- struct{}{}:
+		case <-fetchCtx.Done():
+			break loop
+		}
+
 		uid := uid
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-fetchCtx.Done():
-				return
-			}
+			defer func() { <-sem }()
 
 			user, err := s.userClient.GetUserByID(fetchCtx, uid)
 			if err != nil {
@@ -148,6 +162,9 @@ func (s *publicService) fetchUsersForListings(ctx context.Context, listings []mo
 	if firstErr != nil {
 		return nil, firstErr
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return usersByID, nil
 }
 
@@ -155,6 +172,9 @@ func (s *publicService) CreateUser(ctx context.Context, req model.CreateUserRequ
 	trimmedName := strings.TrimSpace(req.Name)
 	if trimmedName == "" {
 		return nil, &ValidationError{Errors: []string{"name is required"}}
+	}
+	if utf8.RuneCountInString(trimmedName) > maxNameLength {
+		return nil, &ValidationError{Errors: []string{"name must be at most 255 characters"}}
 	}
 	return s.userClient.CreateUser(ctx, trimmedName)
 }

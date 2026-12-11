@@ -17,6 +17,7 @@ import (
 const (
 	defaultPageNum  = 1
 	defaultPageSize = 10
+	maxBodyBytes    = 1 << 20 // 1 MiB
 )
 
 // UserHandler handles HTTP requests for the user service.
@@ -138,7 +139,16 @@ func (h *UserHandler) GetUserByID(c echo.Context) error {
 
 // CreateUser handles POST /users (application/x-www-form-urlencoded).
 func (h *UserHandler) CreateUser(c echo.Context) error {
-	name := c.FormValue("name")
+	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, maxBodyBytes)
+	if err := c.Request().ParseForm(); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			return writeError(c, http.StatusRequestEntityTooLarge, "request body too large")
+		}
+		return writeError(c, http.StatusBadRequest, "invalid form request body")
+	}
+
+	name := c.Request().FormValue("name")
 
 	user, err := h.svc.CreateUser(c.Request().Context(), name)
 	if err != nil {

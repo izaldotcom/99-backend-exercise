@@ -2,11 +2,18 @@ package service
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/99-backend-exercise/user-service/internal/model"
 	"github.com/99-backend-exercise/user-service/internal/repository"
+)
+
+const (
+	maxPageSize   = 100
+	maxNameLength = 255
 )
 
 // ErrUserNotFound re-exports the repository not-found sentinel error.
@@ -46,8 +53,11 @@ func (s *userService) GetUsers(ctx context.Context, pageNum, pageSize int) ([]mo
 	if pageNum < 1 {
 		errs = append(errs, "invalid page_num")
 	}
-	if pageSize < 1 {
+	if pageSize < 1 || pageSize > maxPageSize {
 		errs = append(errs, "invalid page_size")
+	}
+	if pageNum >= 1 && pageSize >= 1 && pageSize <= maxPageSize && pageNum-1 > math.MaxInt/pageSize {
+		errs = append(errs, "invalid page_num")
 	}
 	if len(errs) > 0 {
 		return nil, &ValidationError{Errors: errs}
@@ -68,6 +78,9 @@ func (s *userService) CreateUser(ctx context.Context, name string) (*model.User,
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil, &ValidationError{Errors: []string{"name is required"}}
+	}
+	if utf8.RuneCountInString(trimmed) > maxNameLength {
+		return nil, &ValidationError{Errors: []string{"name must be at most 255 characters"}}
 	}
 
 	nowMicro := s.now().UnixMicro()

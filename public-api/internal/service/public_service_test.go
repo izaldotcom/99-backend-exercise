@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -201,5 +203,49 @@ func TestPublicService_CreateListing_ValidatesAndChecksUserExists(t *testing.T) 
 	}
 	if lClient.createCalled.Load() != 1 {
 		t.Fatal("expected listing client to be called once")
+	}
+}
+
+func TestPublicService_GetListings_PaginationBoundsAndCanceledContext(t *testing.T) {
+	lClient := &stubListingClient{
+		listings: []model.Listing{
+			{ID: 1, UserID: 1, ListingType: "rent", Price: 6000, CreatedAt: 100, UpdatedAt: 100},
+		},
+	}
+	uClient := &stubUserClient{
+		users: map[int64]*model.User{
+			1: {ID: 1, Name: "Suresh"},
+		},
+	}
+	svc := NewPublicService(lClient, uClient, discardLogger())
+
+	var valErr *ValidationError
+	if _, err := svc.GetListings(context.Background(), 1, 101, nil); !errors.As(err, &valErr) {
+		t.Fatalf("expected ValidationError for page_size > 100, got %v", err)
+	}
+	if _, err := svc.GetListings(context.Background(), math.MaxInt, 10, nil); !errors.As(err, &valErr) {
+		t.Fatalf("expected ValidationError for overflowing page_num, got %v", err)
+	}
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := svc.GetListings(canceledCtx, 1, 10, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got res=%+v err=%v", res, err)
+	}
+	if uClient.getCalls.Load() != 0 {
+		t.Fatalf("expected 0 user calls for already-canceled context, got %d", uClient.getCalls.Load())
+	}
+}
+
+func TestPublicService_CreateUser_MaxNameLength(t *testing.T) {
+	svc := NewPublicService(&stubListingClient{}, &stubUserClient{}, discardLogger())
+
+	var valErr *ValidationError
+	_, err := svc.CreateUser(context.Background(), model.CreateUserRequest{
+		Name: strings.Repeat("a", 256),
+	})
+	if !errors.As(err, &valErr) {
+		t.Fatalf("expected ValidationError for name > 255 chars, got %v", err)
 	}
 }

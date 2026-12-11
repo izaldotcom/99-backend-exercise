@@ -18,7 +18,17 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		slog.New(slog.NewTextHandler(os.Stdout, nil)).Error("failed to load configuration", slog.String("error", err.Error()))
+		return err
+	}
 
 	logLevel := slog.LevelInfo
 	if cfg.Debug {
@@ -29,7 +39,7 @@ func main() {
 	db, err := repository.NewSQLiteDB(cfg.DBPath)
 	if err != nil {
 		logger.Error("failed to initialize database", slog.String("error", err.Error()))
-		os.Exit(1)
+		return err
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -68,7 +78,7 @@ func main() {
 	select {
 	case err := <-errCh:
 		logger.Error("server error", slog.String("error", err.Error()))
-		os.Exit(1)
+		return err
 	case <-ctx.Done():
 		logger.Info("shutting down user service")
 	}
@@ -78,7 +88,8 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", slog.String("error", err.Error()))
-		os.Exit(1)
+		return err
 	}
 	logger.Info("user service stopped cleanly")
+	return nil
 }

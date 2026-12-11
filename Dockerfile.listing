@@ -2,9 +2,13 @@ FROM python:3.9-slim
 
 WORKDIR /app
 COPY python-libs.txt listing_service.py /app/
-RUN pip install --no-cache-dir -r /app/python-libs.txt && mkdir -p /data
+RUN pip install --no-cache-dir -r /app/python-libs.txt \
+    && useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data \
+    && chown -R appuser:appuser /data /app
 
 # Run from /data so listings.db is persisted in the mounted volume.
 WORKDIR /data
+USER appuser
 EXPOSE 6000
 CMD ["python", "/app/listing_service.py", "--port=6000", "--debug=false"]

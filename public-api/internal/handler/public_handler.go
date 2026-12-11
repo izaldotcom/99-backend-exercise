@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 
@@ -52,6 +53,15 @@ func NewServer(svc service.PublicService, logger *slog.Logger, debug bool) *echo
 	e.Debug = debug
 
 	e.Use(middleware.RequestID())
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if rid := c.Response().Header().Get(echo.HeaderXRequestID); rid != "" {
+				ctx := client.WithRequestID(c.Request().Context(), rid)
+				c.SetRequest(c.Request().WithContext(ctx))
+			}
+			return next(c)
+		}
+	})
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORS())
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
@@ -136,8 +146,8 @@ func (h *PublicHandler) GetListings(c echo.Context) error {
 // CreateUser handles POST /public-api/users (JSON body).
 func (h *PublicHandler) CreateUser(c echo.Context) error {
 	var req model.CreateUserRequest
-	if err := decodeJSON(c.Request().Body, &req); err != nil {
-		return writeError(c, http.StatusBadRequest, "invalid JSON request body")
+	if err := decodeJSON(c, &req); err != nil {
+		return handleDecodeError(c, err)
 	}
 
 	user, err := h.svc.CreateUser(c.Request().Context(), req)
@@ -153,8 +163,8 @@ func (h *PublicHandler) CreateUser(c echo.Context) error {
 // CreateListing handles POST /public-api/listings (JSON body).
 func (h *PublicHandler) CreateListing(c echo.Context) error {
 	var req model.CreateListingRequest
-	if err := decodeJSON(c.Request().Body, &req); err != nil {
-		return writeError(c, http.StatusBadRequest, "invalid JSON request body")
+	if err := decodeJSON(c, &req); err != nil {
+		return handleDecodeError(c, err)
 	}
 
 	listing, err := h.svc.CreateListing(c.Request().Context(), req)
@@ -178,12 +188,12 @@ func (h *PublicHandler) handleServiceError(c echo.Context, err error) error {
 
 	var uerr *client.UpstreamError
 	if errors.As(err, &uerr) {
-		if uerr.StatusCode >= http.StatusBadRequest && uerr.StatusCode < http.StatusInternalServerError {
+		if uerr.StatusCode == http.StatusBadRequest {
 			msgs := uerr.Errors
 			if len(msgs) == 0 {
 				msgs = []string{http.StatusText(uerr.StatusCode)}
 			}
-			return c.JSON(uerr.StatusCode, model.ErrorResponse{
+			return c.JSON(http.StatusBadRequest, model.ErrorResponse{
 				Result: false,
 				Errors: msgs,
 			})
@@ -195,18 +205,35 @@ func (h *PublicHandler) handleServiceError(c echo.Context, err error) error {
 			slog.String("error", uerr.Error()),
 		)
 
-		if errors.Is(uerr.Err, context.DeadlineExceeded) {
+		if isTimeoutError(uerr.Err) {
 			return writeError(c, http.StatusGatewayTimeout, "downstream service timed out")
 		}
 		return writeError(c, http.StatusBadGateway, "downstream service unavailable")
+	}
+
+	if isTimeoutError(err) {
+		return writeError(c, http.StatusGatewayTimeout, "downstream service timed out")
+	}
+	if errors.Is(err, context.Canceled) {
+		h.logger.Info("request canceled by client")
+		return writeError(c, 499, "request canceled")
 	}
 
 	h.logger.Error("internal error", slog.String("error", err.Error()))
 	return writeError(c, http.StatusInternalServerError, "internal server error")
 }
 
-func decodeJSON(r io.Reader, dst any) error {
-	dec := json.NewDecoder(io.LimitReader(r, maxBodyBytes))
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func decodeJSON(c echo.Context, dst any) error {
+	body := http.MaxBytesReader(c.Response(), c.Request().Body, maxBodyBytes)
+	dec := json.NewDecoder(body)
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
@@ -215,6 +242,14 @@ func decodeJSON(r io.Reader, dst any) error {
 		return errors.New("unexpected trailing data")
 	}
 	return nil
+}
+
+func handleDecodeError(c echo.Context, err error) error {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		return writeError(c, http.StatusRequestEntityTooLarge, "request body too large")
+	}
+	return writeError(c, http.StatusBadRequest, "invalid JSON request body")
 }
 
 func parseQueryInt(raw string, fallback int) (int, error) {

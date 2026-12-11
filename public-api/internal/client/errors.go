@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +10,39 @@ import (
 	"time"
 )
 
-const maxResponseBytes = 10 << 20 // 10 MiB safety cap
+const (
+	maxResponseBytes = 10 << 20 // 10 MiB safety cap
+	requestIDHeader  = "X-Request-ID"
+)
+
+type contextKey int
+
+const requestIDContextKey contextKey = iota
+
+// WithRequestID returns a copy of ctx carrying the given request ID for downstream propagation.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	if requestID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, requestIDContextKey, requestID)
+}
+
+// RequestIDFromContext extracts a request ID previously stored via WithRequestID.
+func RequestIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if rid, ok := ctx.Value(requestIDContextKey).(string); ok {
+		return rid
+	}
+	return ""
+}
+
+func attachRequestID(ctx context.Context, req *http.Request) {
+	if rid := RequestIDFromContext(ctx); rid != "" {
+		req.Header.Set(requestIDHeader, rid)
+	}
+}
 
 // UpstreamError represents a failure calling a downstream microservice.
 type UpstreamError struct {
@@ -47,13 +80,14 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 100
+	transport.MaxIdleConnsPerHost = 20
+	transport.IdleConnTimeout = 90 * time.Second
+
 	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 20,
-			IdleConnTimeout:     90 * time.Second,
-		},
+		Timeout:   timeout,
+		Transport: transport,
 	}
 }
 

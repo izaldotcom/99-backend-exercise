@@ -1,0 +1,11 @@
+.git
+.idea
+env/
+user-service/
+public-api/
+*.db
+*.db-wal
+*.db-shm
+*.exe
+__pycache__/
+*.pyc

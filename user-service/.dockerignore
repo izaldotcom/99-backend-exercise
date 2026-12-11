@@ -1,0 +1,6 @@
+*.db
+*.db-wal
+*.db-shm
+*.exe
+user-service
+.idea/

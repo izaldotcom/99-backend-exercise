@@ -175,3 +175,62 @@ func TestHTTPUserClient_GetAndCreate(t *testing.T) {
 		t.Fatalf("unexpected created user: %+v, err=%v", created, err)
 	}
 }
+
+func TestHTTPClients_PropagateRequestID(t *testing.T) {
+	var seenHeaders []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenHeaders = append(seenHeaders, r.Header.Get(requestIDHeader))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/listings":
+			if r.Method == http.MethodGet {
+				_, _ = w.Write([]byte(`{"result":true,"listings":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"result":true,"listing":{"id":1,"user_id":1,"listing_type":"rent","price":100,"created_at":1,"updated_at":1}}`))
+		case "/users/1", "/users":
+			_, _ = w.Write([]byte(`{"result":true,"user":{"id":1,"name":"Alice","created_at":1,"updated_at":1}}`))
+		}
+	}))
+	defer srv.Close()
+
+	ctx := WithRequestID(context.Background(), "req-trace-123")
+	lc := NewHTTPListingClient(srv.URL, srv.Client())
+	uc := NewHTTPUserClient(srv.URL, srv.Client())
+
+	if _, err := lc.GetListings(ctx, 1, 10, nil); err != nil {
+		t.Fatalf("GetListings failed: %v", err)
+	}
+	if _, err := lc.CreateListing(ctx, model.CreateListingRequest{UserID: 1, ListingType: "rent", Price: 100}); err != nil {
+		t.Fatalf("CreateListing failed: %v", err)
+	}
+	if _, err := uc.GetUserByID(ctx, 1); err != nil {
+		t.Fatalf("GetUserByID failed: %v", err)
+	}
+	if _, err := uc.CreateUser(ctx, "Alice"); err != nil {
+		t.Fatalf("CreateUser failed: %v", err)
+	}
+
+	if len(seenHeaders) != 4 {
+		t.Fatalf("expected 4 downstream requests, got %d", len(seenHeaders))
+	}
+	for i, got := range seenHeaders {
+		if got != "req-trace-123" {
+			t.Fatalf("request %d expected X-Request-ID=req-trace-123, got %q", i, got)
+		}
+	}
+}
+
+func TestNewHTTPClient_PreservesDefaultTransportDefaults(t *testing.T) {
+	c := NewHTTPClient(0)
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", c.Transport)
+	}
+	if tr.MaxIdleConns != 100 || tr.MaxIdleConnsPerHost != 20 {
+		t.Fatalf("unexpected idle conn settings: max=%d perHost=%d", tr.MaxIdleConns, tr.MaxIdleConnsPerHost)
+	}
+	if tr.TLSHandshakeTimeout == 0 || tr.DialContext == nil {
+		t.Fatalf("expected cloned DefaultTransport defaults to be preserved: tls=%v dial=%v", tr.TLSHandshakeTimeout, tr.DialContext != nil)
+	}
+}

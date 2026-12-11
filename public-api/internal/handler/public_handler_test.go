@@ -16,6 +16,12 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
+type fakeTimeoutError struct{}
+
+func (fakeTimeoutError) Error() string   { return "i/o timeout" }
+func (fakeTimeoutError) Timeout() bool   { return true }
+func (fakeTimeoutError) Temporary() bool { return true }
+
 type stubPublicService struct {
 	getListingsFn   func(ctx context.Context, pageNum, pageSize int, userID *int64) ([]model.PublicListing, error)
 	createUserFn    func(ctx context.Context, req model.CreateUserRequest) (*model.User, error)
@@ -199,6 +205,64 @@ func TestPublicHandler_ErrorMapping(t *testing.T) {
 		}
 	})
 
+	t.Run("upstream net.Error timeout returns 504", func(t *testing.T) {
+		e := newTestEcho(&stubPublicService{
+			getListingsFn: func(_ context.Context, _, _ int, _ *int64) ([]model.PublicListing, error) {
+				return nil, &client.UpstreamError{Service: "listing-service", Err: fakeTimeoutError{}}
+			},
+		})
+		req := httptest.NewRequest(http.MethodGet, "/public-api/listings", nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected 504, got %d", rec.Code)
+		}
+	})
+
+	t.Run("upstream unexpected 404 returns 502", func(t *testing.T) {
+		e := newTestEcho(&stubPublicService{
+			getListingsFn: func(_ context.Context, _, _ int, _ *int64) ([]model.PublicListing, error) {
+				return nil, &client.UpstreamError{Service: "listing-service", StatusCode: http.StatusNotFound}
+			},
+		})
+		req := httptest.NewRequest(http.MethodGet, "/public-api/listings", nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("expected 502, got %d", rec.Code)
+		}
+	})
+
+	t.Run("upstream 400 forwards 400", func(t *testing.T) {
+		e := newTestEcho(&stubPublicService{
+			getListingsFn: func(_ context.Context, _, _ int, _ *int64) ([]model.PublicListing, error) {
+				return nil, &client.UpstreamError{
+					Service:    "listing-service",
+					StatusCode: http.StatusBadRequest,
+					Errors:     []string{"invalid page_num"},
+				}
+			},
+		})
+		req := httptest.NewRequest(http.MethodGet, "/public-api/listings", nil)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d", rec.Code)
+		}
+	})
+
+	t.Run("oversized JSON body returns 413", func(t *testing.T) {
+		e := newTestEcho(&stubPublicService{})
+		largeBody := `{"name":"` + strings.Repeat("a", maxBodyBytes+10) + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/public-api/users", strings.NewReader(largeBody))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
 	t.Run("invalid query params return 400", func(t *testing.T) {
 		e := newTestEcho(&stubPublicService{})
 		for _, target := range []string{
@@ -231,5 +295,27 @@ func TestPublicHandler_SwaggerEndpoints(t *testing.T) {
 	e.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "openapi: 3.0.3") {
 		t.Fatalf("expected OpenAPI YAML spec, got status=%d", rec.Code)
+	}
+}
+
+func TestPublicHandler_PropagatesRequestIDIntoContext(t *testing.T) {
+	var capturedRID string
+	e := newTestEcho(&stubPublicService{
+		getListingsFn: func(ctx context.Context, _, _ int, _ *int64) ([]model.PublicListing, error) {
+			capturedRID = client.RequestIDFromContext(ctx)
+			return []model.PublicListing{}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/public-api/listings", nil)
+	req.Header.Set(echo.HeaderXRequestID, "incoming-rid-42")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if capturedRID != "incoming-rid-42" {
+		t.Fatalf("expected request ID in context to be incoming-rid-42, got %q", capturedRID)
 	}
 }

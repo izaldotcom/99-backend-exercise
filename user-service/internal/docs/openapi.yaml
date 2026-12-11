@@ -46,11 +46,12 @@ paths:
             default: 1
         - name: page_size
           in: query
-          description: Number of items per page
+          description: Number of items per page (1-100)
           required: false
           schema:
             type: integer
             minimum: 1
+            maximum: 100
             default: 10
       responses:
         "200":
@@ -80,6 +81,7 @@ paths:
               properties:
                 name:
                   type: string
+                  maxLength: 255
                   description: Full name of the user
                   example: Suresh Subramaniam
       responses:
@@ -91,6 +93,12 @@ paths:
                 $ref: "#/components/schemas/UserResponse"
         "400":
           description: Missing or empty name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Request body exceeds 1 MiB limit
           content:
             application/json:
               schema:
